@@ -1,0 +1,47 @@
+name: find_my_friend
+description: "A new Flutter project."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Bluetooth
+  flutter_blue_plus: ^1.32.7
+
+  # QR code display
+  qr_flutter: ^4.1.0
+
+  # Firebase
+  firebase_core: ^3.6.0
+  cloud_firestore: ^5.4.4
+
+  # IMU sensors
+  sensors_plus: ^7.0.0
+
+  # GPS + Compass
+  geolocator: ^11.0.0
+  flutter_compass: ^0.8.0
+
+  # URL launcher
+  url_launcher: ^6.3.0
+
+  # Permission handler
+  permission_handler: ^11.3.0
+
+  # Nearby connections — WiFi Direct + BLE peer discovery
+  nearby_connections: ^4.1.0
+
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

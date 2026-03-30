@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "422931864018",
+    "project_id": "find-my-friend-1265a",
+    "storage_bucket": "find-my-friend-1265a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:422931864018:android:9f9ef6d37ebb15dc72100b",
+        "android_client_info": {
+          "package_name": "com.example.find_my_friend"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBrxytvaz9CD8cl6l8aBM2JreLPE1cYdSg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
