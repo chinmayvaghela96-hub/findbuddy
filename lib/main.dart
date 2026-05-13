@@ -1363,17 +1363,33 @@ class CalibrationScreen extends StatefulWidget {
   @override State<CalibrationScreen> createState() => _CalibrationScreenState();
 }
 class _CalibrationScreenState extends State<CalibrationScreen> {
-  final List<double> _readings = []; Timer? _timer; bool _done = false;
+  final List<double> _readings = []; Timer? _timer; bool _done = false; String? _error;
   static const int _target = 20;
 
-  @override void initState() { super.initState(); _collect(); }
+  @override void initState() { super.initState(); _ensureConnectedThenCollect(); }
+
+  Future<void> _ensureConnectedThenCollect() async {
+    try {
+      // Ensure BLE connection is active before reading RSSI
+      if (!widget.device.isConnected) {
+        await widget.device.connect(timeout: const Duration(seconds: 8));
+      }
+      if (mounted) _collect();
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not connect — move closer and retry');
+    }
+  }
+
   void _collect() {
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
       try {
         final rssi = await widget.device.readRssi();
         if (mounted) setState(() => _readings.add(rssi.toDouble()));
         if (_readings.length >= _target) { _timer?.cancel(); DistanceConfig.calibrate(_readings); if (mounted) setState(() => _done = true); }
-      } catch (_) { _timer?.cancel(); }
+      } catch (e) {
+        _timer?.cancel();
+        if (mounted) setState(() => _error = 'Lost connection — go back and retry');
+      }
     });
   }
 
@@ -1390,8 +1406,8 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
         const SizedBox(height: 32),
         const Text('Calibrate', style: TextStyle(color: kText, fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -1)),
         const SizedBox(height: 6),
-        Text(_done ? 'txPower = ${_avg.toStringAsFixed(1)} dBm — done!' : 'Hold phones exactly 1m apart and stay still',
-          style: const TextStyle(color: kMuted, fontSize: 14, height: 1.5)),
+        Text(_error != null ? _error! : _done ? 'txPower = ${_avg.toStringAsFixed(1)} dBm — done!' : 'Hold both phones exactly 1 meter apart.\nStay completely still for 10 seconds.\nThis tunes distance accuracy for your devices.',
+          style: TextStyle(color: _error != null ? kRed : kMuted, fontSize: 14, height: 1.5)),
         const SizedBox(height: 40),
         Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorder)), child: Column(children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -1775,6 +1791,20 @@ class _RadarScreenState extends State<RadarScreen> with TickerProviderStateMixin
     super.dispose();
   }
 
+  void _disconnect() async {
+    try { await widget.device.disconnect(); } catch (_) {}
+    SharedBleState.unpair();
+    NearbyManager.stopAll();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('Disconnected'), backgroundColor: kSurface,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ));
+      Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isLost    = _trackingMode == TrackingMode.lost;
@@ -1800,6 +1830,9 @@ class _RadarScreenState extends State<RadarScreen> with TickerProviderStateMixin
               Text(widget.deviceName, style: const TextStyle(color: kText, fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
               Text(_connSM.statusText, style: TextStyle(color: _connSM.statusColor, fontSize: 11)),
             ])),
+            // Disconnect button
+            _IconBtn(icon: Icons.link_off_rounded, onTap: _disconnect),
+            const SizedBox(width: 8),
             // Mode badge
             _ModeBadge(mode: _trackingMode, anim: _modeSwitchCtrl),
           ])),
@@ -2090,12 +2123,21 @@ class _ChatScreenState extends State<ChatScreen> {
     _msgs      = FirebaseFirestore.instance.collection('rooms').doc(widget.roomCode).collection('messages');
     _roomDoc   = FirebaseFirestore.instance.collection('rooms').doc(widget.roomCode);
     _msgStream = _msgs.orderBy('timestamp', descending: false).snapshots();
-    _roomDoc.set({'createdAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+    _roomDoc.set({'createdAt': FieldValue.serverTimestamp()}, SetOptions(merge: true)).catchError((e) {
+      debugPrint('[FMF] Firestore write error: $e');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('Connection error — check internet or room code'),
+        backgroundColor: kSurface, behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ));
+    });
     _compassSub = FlutterCompass.events?.listen((e) { if (e.heading != null && mounted) setState(() => _compassHeading = _compassFilter.update(e.heading!)); });
     _friendLocSub = _roomDoc.collection('locations').snapshots().listen((snap) {
       for (final doc in snap.docs) {
         if (doc.id != widget.displayName) { final d = doc.data(); if (mounted) setState(() { _friendLat = d['lat']?.toDouble(); _friendLon = d['lon']?.toDouble(); _friendName = doc.id; }); }
       }
+    }, onError: (e) {
+      debugPrint('[FMF] Firestore location listen error: $e');
     });
   }
 
@@ -2179,11 +2221,35 @@ class _ChatScreenState extends State<ChatScreen> {
       Container(height: 1, color: kBorder),
 
       // Paired banner
-      if (SharedBleState.hasPairedDevice) Container(
-        margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: kGreen.withOpacity(0.05), borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.15))),
-        child: Row(children: [const Icon(Icons.bluetooth_connected_rounded, color: kGreen, size: 12), const SizedBox(width: 7), Text('${SharedBleState.pairedDeviceName} — tap Find for radar', style: const TextStyle(fontSize: 11, color: kMuted))]),
+      if (SharedBleState.hasPairedDevice) GestureDetector(
+        onTap: () async {
+          final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+            backgroundColor: kSurface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Disconnect?', style: TextStyle(color: kText, fontSize: 18)),
+            content: Text('Disconnect from ${SharedBleState.pairedDeviceName}?', style: const TextStyle(color: kMuted, fontSize: 14)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: kMuted))),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Disconnect', style: TextStyle(color: kRed))),
+            ],
+          ));
+          if (confirmed == true) {
+            try { await SharedBleState.pairedDevice?.disconnect(); } catch (_) {}
+            SharedBleState.unpair();
+            if (mounted) setState(() {});
+          }
+        },
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(color: kGreen.withOpacity(0.05), borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.15))),
+          child: Row(children: [
+            const Icon(Icons.bluetooth_connected_rounded, color: kGreen, size: 12),
+            const SizedBox(width: 7),
+            Expanded(child: Text('${SharedBleState.pairedDeviceName} — tap Find for radar', style: const TextStyle(fontSize: 11, color: kMuted))),
+            const Icon(Icons.close_rounded, color: kMuted, size: 14),
+          ]),
+        ),
       ),
 
       // Friend location banner
@@ -2203,6 +2269,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
       // Messages
       Expanded(child: StreamBuilder<QuerySnapshot>(stream: _msgStream, builder: (ctx, snap) {
+        if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_rounded, color: kMuted, size: 40),
+          const SizedBox(height: 12),
+          const Text('Could not load chat', style: TextStyle(color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text('Check your internet connection\nor try a different room code.', textAlign: TextAlign.center, style: const TextStyle(color: kMuted, fontSize: 13, height: 1.5)),
+        ])));
         if (_firstLoad && !snap.hasData) return const Center(child: CircularProgressIndicator(color: kAccent, strokeWidth: 2));
         if (snap.hasData) _firstLoad = false;
         final docs = snap.data?.docs ?? [];
@@ -2399,13 +2472,16 @@ class _IconBtnState extends State<_IconBtn> with SingleTickerProviderStateMixin 
   @override void initState() { super.initState(); _p = AnimationController(vsync: this, duration: const Duration(milliseconds: 80), lowerBound: 0.95, upperBound: 1.0, value: 1.0); }
   @override void dispose() { _p.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
     onTapDown: (_) => _p.reverse(),
     onTapUp: (_) { _p.forward(); widget.onTap(); },
     onTapCancel: () => _p.forward(),
-    child: ScaleTransition(scale: _p, child: Container(
-      width: 38, height: 38,
-      decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(11), border: Border.all(color: kBorder)),
-      child: Icon(widget.icon, color: kMuted, size: 16))));
+    child: ScaleTransition(scale: _p, child: Padding(
+      padding: const EdgeInsets.all(4),
+      child: Container(
+        width: 44, height: 44,
+        decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+        child: Icon(widget.icon, color: kMuted, size: 18)))));
 }
 
 class _TapTarget extends StatefulWidget {
@@ -2496,7 +2572,25 @@ class _PairedBanner extends StatelessWidget {
       const Icon(Icons.bluetooth_connected_rounded, color: kGreen, size: 14),
       const SizedBox(width: 8),
       Expanded(child: Text('Paired: ${SharedBleState.pairedDeviceName}', style: const TextStyle(fontSize: 12, color: kGreen, fontWeight: FontWeight.w500))),
-      GestureDetector(onTap: () {}, child: const Icon(Icons.close_rounded, color: kMuted, size: 14)),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          try { await SharedBleState.pairedDevice?.disconnect(); } catch (_) {}
+          SharedBleState.unpair();
+          if (context.mounted) {
+            (context as Element).markNeedsBuild();
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: const Text('Disconnected'), backgroundColor: kSurface,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ));
+          }
+        },
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.close_rounded, color: kMuted, size: 16),
+        ),
+      ),
     ]));
 }
 
