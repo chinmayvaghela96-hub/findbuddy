@@ -36,6 +36,9 @@ dependencies:
   # Nearby connections — WiFi Direct + BLE peer discovery
   nearby_connections: ^4.1.0
 
+  # Crypto (dart team — HMAC-SHA256 for secure peer payloads)
+  crypto: ^3.0.3
+
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
