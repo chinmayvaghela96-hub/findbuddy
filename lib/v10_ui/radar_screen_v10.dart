@@ -282,22 +282,24 @@ class _V10RadarScreenState extends State<V10RadarScreen>
                 child: SizedBox(
                   width: radarSize,
                   height: radarSize,
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge(
-                        [_pulseController, _arrowController]),
-                    builder: (context, _) {
-                      return CustomPaint(
-                        painter: RadarPainter(
-                          arrowAngle: _displayedArrowAngle,
-                          pulsePhase: _pulseController.value,
-                          normalizedDistance:
-                              (_displayedDistance / 50).clamp(0.0, 1.0),
-                          confidence: _displayedConfidence,
-                          hasTarget: hasTarget,
-                        ),
-                        size: Size(radarSize, radarSize),
-                      );
-                    },
+                  child: RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge(
+                          [_pulseController, _arrowController]),
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: RadarBatchPainter(
+                            arrowAngle: _displayedArrowAngle,
+                            pulsePhase: _pulseController.value,
+                            normalizedDistance:
+                                (_displayedDistance / 50).clamp(0.0, 1.0),
+                            confidence: _displayedConfidence,
+                            hasTarget: hasTarget,
+                          ),
+                          size: Size(radarSize, radarSize),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),

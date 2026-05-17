@@ -103,6 +103,8 @@ enum FactorType {
   zuptVelocity,       // Zero-velocity update (velocity = 0)
   floorConstraint,    // Floor level constraint
   gravityAlignment,   // IMU gravity vector alignment
+  gpPrior,            // V11: GP motion prior between consecutive knots
+  gpInterpolated,     // V11: Measurement at interpolated GP timestamp
 }
 
 /// Robust loss function types for M-estimation
@@ -112,6 +114,7 @@ enum RobustLossType {
   cauchy,       // Cauchy (Lorentzian): heavy-tailed, very robust
   gemanMcClure, // Geman-McClure: suppresses outliers even more aggressively
   tukey,        // Tukey bisquare: completely rejects beyond threshold
+  barron,       // V11: Barron adaptive loss (α parameter controls shape)
 }
 
 // ══════════════════════════════════════════
@@ -169,6 +172,10 @@ class RobustLoss {
         final s = r / k;
         final t = 1.0 - s * s;
         return t * t;
+
+      case RobustLossType.barron:
+        // Delegate to BarronLoss with default α=1.0
+        return BarronLoss(alpha: 1.0, c: k).weight(r);
     }
   }
 
@@ -196,6 +203,9 @@ class RobustLoss {
         final s = r / k;
         final t = 1.0 - s * s;
         return (k * k / 6.0) * (1.0 - t * t * t);
+
+      case RobustLossType.barron:
+        return BarronLoss(alpha: 1.0, c: k).cost(r);
     }
   }
 }
@@ -510,4 +520,261 @@ class FGOResult {
     required this.latestPose,
     required this.outlierFactorIds,
   });
+}
+
+// ══════════════════════════════════════════
+// V11: BARRON ADAPTIVE LOSS FUNCTION
+// ══════════════════════════════════════════
+
+/// Barron's general adaptive loss function.
+///
+/// Unifies L2, L1-L2, Cauchy, Geman-McClure, Welsch, and more
+/// under a single continuous family controlled by shape parameter α:
+///
+///   ρ(r, α, c) = |α-2|/α · ((r/c)²/|α-2| + 1)^(α/2) - 1)
+///
+///   Special cases:
+///     α = 2  → L2 (quadratic)
+///     α = 1  → pseudo-Huber / Charbonnier
+///     α = 0  → Cauchy / Lorentzian (log)
+///     α = -2 → Geman-McClure
+///     α → -∞ → Welsch (exp)
+///
+/// The key innovation: α can be adapted per-factor based on
+/// real-time noise statistics, allowing the optimizer to
+/// automatically tune its outlier rejection aggressiveness.
+///
+/// Reference: Barron, J.T. "A General and Adaptive Robust Loss
+///            Function" (CVPR 2019)
+class BarronLoss {
+  /// Shape parameter. Higher = trust data more. Lower = reject outliers more.
+  double alpha;
+
+  /// Scale parameter (kernel width). Controls the transition point.
+  final double c;
+
+  BarronLoss({this.alpha = 1.0, this.c = 1.0});
+
+  /// Compute the robustified cost ρ(r).
+  double cost(double r) {
+    final x = (r / c) * (r / c);
+
+    // Handle special cases to avoid numerical issues
+    if ((alpha - 2.0).abs() < 1e-8) {
+      // α = 2 → L2: ρ = 0.5 · x
+      return 0.5 * x;
+    }
+    if (alpha.abs() < 1e-8) {
+      // α = 0 → Cauchy: ρ = log(0.5·x + 1)
+      return math.log(0.5 * x + 1.0);
+    }
+    if ((alpha + 2.0).abs() < 1e-30) {
+      // α → -∞ → Welsch: ρ = 1 - exp(-0.5·x)
+      return 1.0 - math.exp(-0.5 * x);
+    }
+
+    // General case:
+    //   ρ = |α-2|/α · ((x/|α-2| + 1)^(α/2) - 1)
+    final absAm2 = (alpha - 2.0).abs();
+    final base = x / absAm2 + 1.0;
+    return absAm2 / alpha * (math.pow(base, alpha / 2.0) - 1.0);
+  }
+
+  /// Compute the weight w(r) for IRLS (Iteratively Reweighted Least Squares).
+  ///
+  /// w(r) = ρ'(r²) = (x/|α-2| + 1)^(α/2 - 1)
+  ///   where x = (r/c)²
+  double weight(double r) {
+    final x = (r / c) * (r / c);
+
+    if ((alpha - 2.0).abs() < 1e-8) return 1.0; // L2
+    if (alpha.abs() < 1e-8) return 1.0 / (0.5 * x + 1.0); // Cauchy
+    if ((alpha + 2.0).abs() < 1e-30) return math.exp(-0.5 * x); // Welsch
+
+    final absAm2 = (alpha - 2.0).abs();
+    return math.pow(x / absAm2 + 1.0, alpha / 2.0 - 1.0).toDouble();
+  }
+
+  /// Adapt α based on running noise statistics.
+  ///
+  /// Logic: If the running NIS (Normalized Innovation Squared) is high,
+  /// decrease α to reject outliers more aggressively.
+  ///
+  ///   α = α_base + Δα · sigmoid(NIS_threshold - NIS_avg)
+  ///
+  /// Clean: α → 2.0 (trust data)
+  /// Noisy: α → 0.0 (Cauchy-like)
+  /// NLOS:  α → -2.0 (near-total rejection)
+  void adaptAlpha({
+    required double nisRunningAvg,
+    double alphaBase = 1.0,
+    double deltaAlpha = 2.0,
+    double nisThreshold = 3.841,
+  }) {
+    final sigmoid = 1.0 / (1.0 + math.exp(nisRunningAvg - nisThreshold));
+    alpha = (alphaBase - deltaAlpha + 2.0 * deltaAlpha * sigmoid)
+        .clamp(-4.0, 2.0);
+  }
+}
+
+// ══════════════════════════════════════════
+// V11: KNOT STATE — Continuous-Time GP node
+// ══════════════════════════════════════════
+
+/// A knot in the continuous-time factor graph.
+///
+/// Each knot stores position, velocity, and acceleration per axis
+/// (the GP state), plus heading states.
+///
+/// State vector: [x, ẋ, ẍ, y, ẏ, ÿ, z, ż, z̈, ψ, ψ̇, ψ̈]
+///                pos vel acc  for each of x, y, z, heading
+///
+/// Total: 12 elements (3 per axis × 3 axes + 3 heading)
+class KnotState {
+  final int timestampMs;
+
+  /// Position (m)
+  double x, y, z;
+
+  /// Velocity (m/s)
+  double vx, vy, vz;
+
+  /// Acceleration (m/s²)
+  double ax, ay, az;
+
+  /// Heading and its derivatives
+  double heading;       // rad
+  double headingRate;   // rad/s
+  double headingAccel;  // rad/s²
+
+  /// Floor level
+  int floorLevel;
+
+  KnotState({
+    required this.timestampMs,
+    this.x = 0, this.y = 0, this.z = 0,
+    this.vx = 0, this.vy = 0, this.vz = 0,
+    this.ax = 0, this.ay = 0, this.az = 0,
+    this.heading = 0, this.headingRate = 0, this.headingAccel = 0,
+    this.floorLevel = 0,
+  });
+
+  /// Full 12-element state vector.
+  Float64List toVector() => Float64List.fromList([
+    x, vx, ax,
+    y, vy, ay,
+    z, vz, az,
+    heading, headingRate, headingAccel,
+  ]);
+
+  /// Create from 12-element vector.
+  factory KnotState.fromVector(Float64List v, int timestampMs, {int floorLevel = 0}) {
+    assert(v.length == 12);
+    return KnotState(
+      timestampMs: timestampMs,
+      x: v[0], vx: v[1], ax: v[2],
+      y: v[3], vy: v[4], ay: v[5],
+      z: v[6], vz: v[7], az: v[8],
+      heading: v[9], headingRate: v[10], headingAccel: v[11],
+      floorLevel: floorLevel,
+    );
+  }
+
+  /// Per-axis state: [pos, vel, accel] for a given axis index (0=x, 1=y, 2=z, 3=heading).
+  Float64List axisState(int axis) {
+    switch (axis) {
+      case 0: return Float64List.fromList([x, vx, ax]);
+      case 1: return Float64List.fromList([y, vy, ay]);
+      case 2: return Float64List.fromList([z, vz, az]);
+      case 3: return Float64List.fromList([heading, headingRate, headingAccel]);
+      default: throw ArgumentError('axis must be 0-3, got $axis');
+    }
+  }
+
+  /// Set per-axis state.
+  void setAxisState(int axis, Float64List s) {
+    assert(s.length == 3);
+    switch (axis) {
+      case 0: x = s[0]; vx = s[1]; ax = s[2];
+      case 1: y = s[0]; vy = s[1]; ay = s[2];
+      case 2: z = s[0]; vz = s[1]; az = s[2];
+      case 3: heading = s[0]; headingRate = s[1]; headingAccel = s[2];
+    }
+  }
+
+  /// Apply a 12-element delta to this state.
+  void applyDelta(Float64List delta) {
+    assert(delta.length == 12);
+    x += delta[0]; vx += delta[1]; ax += delta[2];
+    y += delta[3]; vy += delta[4]; ay += delta[5];
+    z += delta[6]; vz += delta[7]; az += delta[8];
+    heading += delta[9]; headingRate += delta[10]; headingAccel += delta[11];
+    // Wrap heading
+    while (heading > math.pi) heading -= 2 * math.pi;
+    while (heading < -math.pi) heading += 2 * math.pi;
+  }
+
+  /// Convert to legacy PoseState for UI compatibility.
+  PoseState toPoseState(int id) => PoseState(
+    id: id,
+    timestampMs: timestampMs,
+    x: x, y: y, z: z,
+    vx: vx, vy: vy, vz: vz,
+    heading: heading,
+    pitch: 0, roll: 0,
+    floorLevel: floorLevel,
+  );
+
+  KnotState clone() => KnotState(
+    timestampMs: timestampMs,
+    x: x, y: y, z: z,
+    vx: vx, vy: vy, vz: vz,
+    ax: ax, ay: ay, az: az,
+    heading: heading, headingRate: headingRate, headingAccel: headingAccel,
+    floorLevel: floorLevel,
+  );
+}
+
+// ══════════════════════════════════════════
+// V11: CT-FGO RESULT
+// ══════════════════════════════════════════
+
+/// Result from the Continuous-Time FGO solver.
+class CTFGOResult {
+  final bool converged;
+  final int iterations;
+  final double finalCost;
+  final int outlierCount;
+  final Duration computeTime;
+  final KnotState latestKnot;
+  final List<int> outlierFactorIds;
+
+  /// Average Barron α across all factors (indicates noise regime)
+  final double avgBarronAlpha;
+
+  /// Number of knots in the current window
+  final int knotCount;
+
+  const CTFGOResult({
+    required this.converged,
+    required this.iterations,
+    required this.finalCost,
+    required this.outlierCount,
+    required this.computeTime,
+    required this.latestKnot,
+    required this.outlierFactorIds,
+    required this.avgBarronAlpha,
+    required this.knotCount,
+  });
+
+  /// Convert to legacy FGOResult for backward compatibility.
+  FGOResult toFGOResult() => FGOResult(
+    converged: converged,
+    iterations: iterations,
+    finalCost: finalCost,
+    outlierCount: outlierCount,
+    computeTime: computeTime,
+    latestPose: latestKnot.toPoseState(0),
+    outlierFactorIds: outlierFactorIds,
+  );
 }

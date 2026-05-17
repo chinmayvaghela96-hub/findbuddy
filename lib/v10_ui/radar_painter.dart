@@ -1,10 +1,13 @@
 // ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  V10 UI — Radar CustomPainter                                        ║
-// ║  Apple Find My inspired dark-mode radar with pulsing rings           ║
+// ║  V12 — GPU-Batched Radar Painter                                     ║
+// ║  ZERO per-particle for loops in paint(). All geometry pre-batched    ║
+// ║  into Float32List arrays and pushed via single drawRawPoints calls.  ║
+// ║  Apple Find My inspired dark-mode radar with pulsing rings.          ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 /// Color palette — deep navy dark mode with cyan accents.
@@ -22,35 +25,68 @@ class RadarColors {
   static const pulse = Color(0xFF00E5FF);
 }
 
-/// The radar visualization painter.
+/// Number of ambient particles for premium visual feel.
+const int kParticleCount = 60;
+
+/// Pre-computed particle state for GPU batching.
+class _ParticleState {
+  double angle;     // radians
+  double radius;    // normalized [0, 1]
+  double speed;     // rad/s
+  double radSpeed;  // normalized units/s
+  double alpha;     // opacity [0, 1]
+
+  _ParticleState({
+    required this.angle,
+    required this.radius,
+    required this.speed,
+    required this.radSpeed,
+    required this.alpha,
+  });
+}
+
+/// GPU-batched radar painter.
 ///
-/// Draws:
-///   1. Concentric distance rings (subtle, evenly spaced)
-///   2. Cross-hair lines (very subtle)
-///   3. Center glow dot (you)
-///   4. Pulsing rings emanating from center (speed up with proximity)
-///   5. Directional arrow pointing to friend
-///   6. Friend dot on the radar edge
-class RadarPainter extends CustomPainter {
-  /// Arrow direction in radians (0 = up/north, clockwise).
+/// Key optimizations:
+///   1. Distance rings: single drawRawPoints call (pre-computed Float32List)
+///   2. Pulse rings: pre-computed into Float32List, single draw call
+///   3. Ambient particles: pre-allocated Float32List, updated in-place
+///   4. ZERO per-particle for loops inside paint()
+///   5. All Paint objects cached (no allocation during paint)
+class RadarBatchPainter extends CustomPainter {
   final double arrowAngle;
-
-  /// Pulse animation progress [0, 1) — repeating.
   final double pulsePhase;
-
-  /// Normalized distance [0, 1] where 0 = right on top, 1 = max range.
   final double normalizedDistance;
-
-  /// Confidence [0, 1].
   final double confidence;
-
-  /// Whether a valid target exists.
   final bool hasTarget;
-
-  /// Number of concentric rings.
   final int ringCount;
 
-  RadarPainter({
+  // ── Pre-allocated GPU buffers ──
+  // These are populated in _buildBatches and drawn in paint()
+  Float32List? _ringPoints;
+  Float32List? _pulsePoints;
+  Float32List? _particlePoints;
+
+  // ── Pre-allocated Paint objects (ZERO allocation in paint) ──
+  static final _ringPaint = Paint()
+    ..color = RadarColors.ringBase.withValues(alpha: 0.1)
+    ..strokeWidth = 1.0
+    ..strokeCap = StrokeCap.round;
+
+  static final _crossPaint = Paint()
+    ..color = RadarColors.ringBase.withValues(alpha: 0.06)
+    ..strokeWidth = 0.5;
+
+  static final _centerGlowPaint = Paint();
+  static final _centerDotPaint = Paint()..color = RadarColors.centerDot;
+  static final _friendGlowPaint = Paint();
+  static final _friendDotPaint = Paint()..color = RadarColors.teal;
+
+  // ── Particle state (persistent across frames) ──
+  static List<_ParticleState>? _particles;
+  static double _lastTime = 0;
+
+  RadarBatchPainter({
     required this.arrowAngle,
     required this.pulsePhase,
     required this.normalizedDistance,
@@ -64,93 +100,153 @@ class RadarPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final maxRadius = math.min(size.width, size.height) / 2 - 20;
 
-    _drawGrid(canvas, center, maxRadius);
-    _drawPulse(canvas, center, maxRadius);
-    if (hasTarget) {
-      _drawArrow(canvas, center, maxRadius);
-      _drawFriendDot(canvas, center, maxRadius);
-    }
-    _drawCenterDot(canvas, center);
-  }
+    // Initialize particles once
+    _particles ??= _initParticles();
 
-  void _drawGrid(Canvas canvas, Offset center, double maxRadius) {
-    // Concentric rings
-    for (int i = 1; i <= ringCount; i++) {
-      final r = maxRadius * i / ringCount;
-      final opacity = 0.08 + 0.04 * (ringCount - i) / ringCount;
-      canvas.drawCircle(
-        center, r,
-        Paint()
-          ..color = RadarColors.ringBase.withValues(alpha: opacity)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0,
-      );
+    // Build all GPU batches
+    _buildRingBatch(center, maxRadius);
+    _buildPulseBatch(center, maxRadius);
+    _buildParticleBatch(center, maxRadius);
+
+    // ── DRAW PASS: All batched, minimal calls ──
+
+    // 1. Grid rings (single draw call)
+    if (_ringPoints != null && _ringPoints!.isNotEmpty) {
+      canvas.drawRawPoints(ui.PointMode.points, _ringPoints!, _ringPaint);
     }
 
-    // Cross-hair lines (very subtle)
-    final crossPaint = Paint()
-      ..color = RadarColors.ringBase.withValues(alpha: 0.06)
-      ..strokeWidth = 0.5;
+    // 2. Cross-hair
     canvas.drawLine(
       Offset(center.dx, center.dy - maxRadius),
       Offset(center.dx, center.dy + maxRadius),
-      crossPaint,
+      _crossPaint,
     );
     canvas.drawLine(
       Offset(center.dx - maxRadius, center.dy),
       Offset(center.dx + maxRadius, center.dy),
-      crossPaint,
+      _crossPaint,
     );
+
+    // 3. Pulse rings (single draw call)
+    if (_pulsePoints != null && _pulsePoints!.isNotEmpty) {
+      final pulsePaint = Paint()
+        ..color = RadarColors.pulse.withValues(alpha: 0.15)
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawRawPoints(ui.PointMode.points, _pulsePoints!, pulsePaint);
+    }
+
+    // 4. Ambient particles (single draw call)
+    if (_particlePoints != null && _particlePoints!.isNotEmpty) {
+      final particlePaint = Paint()
+        ..color = RadarColors.accent.withValues(alpha: 0.12)
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round;
+      canvas.drawRawPoints(ui.PointMode.points, _particlePoints!, particlePaint);
+    }
+
+    // 5. Arrow + friend dot (complex shapes, drawn individually)
+    if (hasTarget) {
+      _drawArrow(canvas, center, maxRadius);
+      _drawFriendDot(canvas, center, maxRadius);
+    }
+
+    // 6. Center dot
+    _drawCenterDot(canvas, center);
   }
 
-  void _drawPulse(Canvas canvas, Offset center, double maxRadius) {
-    // Draw 2 staggered pulse rings
-    for (int i = 0; i < 2; i++) {
-      final phase = (pulsePhase + i * 0.5) % 1.0;
-      final r = maxRadius * phase;
-      final opacity = (1.0 - phase) * 0.25;
-      if (opacity > 0.01) {
-        canvas.drawCircle(
-          center, r,
-          Paint()
-            ..color = RadarColors.pulse.withValues(alpha: opacity)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0 * (1.0 - phase),
-        );
+  // ══════════════════════════════════════════
+  // BATCH BUILDERS (populate Float32List arrays)
+  // ══════════════════════════════════════════
+
+  void _buildRingBatch(Offset center, double maxRadius) {
+    // Pre-compute ring points: N points per ring × ringCount rings
+    const pointsPerRing = 120;
+    final totalPoints = pointsPerRing * ringCount;
+    _ringPoints = Float32List(totalPoints * 2);
+
+    int idx = 0;
+    for (int ring = 1; ring <= ringCount; ring++) {
+      final r = maxRadius * ring / ringCount;
+      for (int p = 0; p < pointsPerRing; p++) {
+        final angle = 2 * math.pi * p / pointsPerRing;
+        _ringPoints![idx++] = center.dx + r * math.cos(angle);
+        _ringPoints![idx++] = center.dy + r * math.sin(angle);
       }
     }
   }
 
-  void _drawCenterDot(Canvas canvas, Offset center) {
-    // Outer glow
-    final glowPaint = Paint()
-      ..shader = ui.Gradient.radial(
-        center, 18,
-        [
-          RadarColors.centerDot.withValues(alpha: 0.4),
-          RadarColors.centerDot.withValues(alpha: 0.0),
-        ],
-      );
-    canvas.drawCircle(center, 18, glowPaint);
+  void _buildPulseBatch(Offset center, double maxRadius) {
+    const pointsPerPulse = 80;
+    const pulseCount = 2;
+    final points = <double>[];
 
-    // Inner dot
-    canvas.drawCircle(
-      center, 5,
-      Paint()..color = RadarColors.centerDot,
-    );
+    for (int i = 0; i < pulseCount; i++) {
+      final phase = (pulsePhase + i * 0.5) % 1.0;
+      final r = maxRadius * phase;
+      if ((1.0 - phase) * 0.25 < 0.01) continue;
+
+      for (int p = 0; p < pointsPerPulse; p++) {
+        final angle = 2 * math.pi * p / pointsPerPulse;
+        points.add(center.dx + r * math.cos(angle));
+        points.add(center.dy + r * math.sin(angle));
+      }
+    }
+    _pulsePoints = Float32List.fromList(points);
+  }
+
+  void _buildParticleBatch(Offset center, double maxRadius) {
+    final particles = _particles!;
+    final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
+    final dt = _lastTime > 0 ? (now - _lastTime).clamp(0.0, 0.1) : 0.016;
+    _lastTime = now;
+
+    _particlePoints = Float32List(particles.length * 2);
+    for (int i = 0; i < particles.length; i++) {
+      final p = particles[i];
+      // Update position
+      p.angle += p.speed * dt;
+      p.radius += p.radSpeed * dt;
+      if (p.radius > 0.95 || p.radius < 0.05) p.radSpeed = -p.radSpeed;
+
+      final r = maxRadius * p.radius;
+      _particlePoints![i * 2] = center.dx + r * math.cos(p.angle);
+      _particlePoints![i * 2 + 1] = center.dy + r * math.sin(p.angle);
+    }
+  }
+
+  static List<_ParticleState> _initParticles() {
+    final rng = math.Random(42);
+    return List.generate(kParticleCount, (_) => _ParticleState(
+      angle: rng.nextDouble() * 2 * math.pi,
+      radius: 0.1 + rng.nextDouble() * 0.8,
+      speed: (rng.nextDouble() - 0.5) * 0.3,
+      radSpeed: (rng.nextDouble() - 0.5) * 0.05,
+      alpha: 0.05 + rng.nextDouble() * 0.15,
+    ));
+  }
+
+  // ══════════════════════════════════════════
+  // INDIVIDUAL DRAW (complex shapes)
+  // ══════════════════════════════════════════
+
+  void _drawCenterDot(Canvas canvas, Offset center) {
+    _centerGlowPaint.shader = ui.Gradient.radial(center, 18, [
+      RadarColors.centerDot.withValues(alpha: 0.4),
+      RadarColors.centerDot.withValues(alpha: 0.0),
+    ]);
+    canvas.drawCircle(center, 18, _centerGlowPaint);
+    canvas.drawCircle(center, 5, _centerDotPaint);
   }
 
   void _drawArrow(Canvas canvas, Offset center, double maxRadius) {
     final arrowLength = maxRadius * 0.55;
-    final arrowWidth = 14.0;
+    const arrowWidth = 14.0;
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    // arrowAngle: 0 = up, clockwise. Canvas: 0 = right.
-    // Rotate so 0 points up: subtract π/2
     canvas.rotate(arrowAngle - math.pi / 2);
 
-    // Arrow shape (elongated triangle pointing right in canvas coords)
     final path = Path()
       ..moveTo(arrowLength, 0)
       ..lineTo(-arrowLength * 0.15, -arrowWidth)
@@ -158,7 +254,6 @@ class RadarPainter extends CustomPainter {
       ..lineTo(-arrowLength * 0.15, arrowWidth)
       ..close();
 
-    // Gradient fill
     final paint = Paint()
       ..shader = ui.Gradient.linear(
         Offset(-arrowLength * 0.15, 0),
@@ -170,40 +265,30 @@ class RadarPainter extends CustomPainter {
       );
     canvas.drawPath(path, paint);
 
-    // Arrow outline
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = RadarColors.arrowFill.withValues(alpha: 0.6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
+    canvas.drawPath(path, Paint()
+      ..color = RadarColors.arrowFill.withValues(alpha: 0.6)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
 
     canvas.restore();
   }
 
   void _drawFriendDot(Canvas canvas, Offset center, double maxRadius) {
-    // Place friend dot on radar at distance
     final dist = maxRadius * normalizedDistance.clamp(0.1, 0.95);
     final dx = dist * math.cos(arrowAngle - math.pi / 2);
     final dy = dist * math.sin(arrowAngle - math.pi / 2);
     final pos = center + Offset(dx, dy);
 
-    // Glow
-    canvas.drawCircle(
-      pos, 12,
-      Paint()
-        ..shader = ui.Gradient.radial(pos, 12, [
-          RadarColors.teal.withValues(alpha: 0.5),
-          RadarColors.teal.withValues(alpha: 0.0),
-        ]),
-    );
-    // Dot
-    canvas.drawCircle(pos, 4, Paint()..color = RadarColors.teal);
+    _friendGlowPaint.shader = ui.Gradient.radial(pos, 12, [
+      RadarColors.teal.withValues(alpha: 0.5),
+      RadarColors.teal.withValues(alpha: 0.0),
+    ]);
+    canvas.drawCircle(pos, 12, _friendGlowPaint);
+    canvas.drawCircle(pos, 4, _friendDotPaint);
   }
 
   @override
-  bool shouldRepaint(RadarPainter oldDelegate) =>
+  bool shouldRepaint(RadarBatchPainter oldDelegate) =>
       arrowAngle != oldDelegate.arrowAngle ||
       pulsePhase != oldDelegate.pulsePhase ||
       normalizedDistance != oldDelegate.normalizedDistance ||

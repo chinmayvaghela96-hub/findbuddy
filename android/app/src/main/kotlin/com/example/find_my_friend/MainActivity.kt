@@ -38,9 +38,35 @@ class MainActivity : FlutterActivity() {
     private var baroListener: SensorEventListener? = null
     private var baroEventSink: EventChannel.EventSink? = null
 
+    // V12 managers
+    private var codedPhyManager: CodedPhyManager? = null
+    private var wifiDirectManager: WifiDirectManager? = null
+    private var channelSoundingManager: ChannelSoundingManager? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+
+        // ── V12: Register Coded PHY channels ──
+        codedPhyManager = CodedPhyManager(this)
+        codedPhyManager?.register(
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CodedPhyManager.METHOD_CHANNEL),
+            EventChannel(flutterEngine.dartExecutor.binaryMessenger, CodedPhyManager.EVENT_CHANNEL)
+        )
+
+        // ── V12: Register WiFi Direct channels ──
+        wifiDirectManager = WifiDirectManager(this)
+        wifiDirectManager?.register(
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WifiDirectManager.METHOD_CHANNEL),
+            EventChannel(flutterEngine.dartExecutor.binaryMessenger, WifiDirectManager.EVENT_CHANNEL)
+        )
+
+        // ── V12: Register Channel Sounding channels ──
+        channelSoundingManager = ChannelSoundingManager(this)
+        channelSoundingManager?.register(
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ChannelSoundingManager.METHOD_CHANNEL),
+            EventChannel(flutterEngine.dartExecutor.binaryMessenger, ChannelSoundingManager.EVENT_CHANNEL)
+        )
 
         // ──────────────────────────────────────────
         // UWB Platform Channel
@@ -252,6 +278,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         baroListener?.let { sensorManager?.unregisterListener(it) }
+        wifiDirectManager?.cleanup()
         super.onDestroy()
     }
 }

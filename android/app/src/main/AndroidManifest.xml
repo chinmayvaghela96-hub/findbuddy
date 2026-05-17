@@ -26,6 +26,12 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
+    <!-- ───────── UWB (V12) ───────── -->
+    <uses-permission android:name="android.permission.UWB_RANGING"/>
+
+    <!-- ───────── BLE (V12) ───────── -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>
+
     <application
         android:label="FindBuddy"
         android:name="${applicationName}"

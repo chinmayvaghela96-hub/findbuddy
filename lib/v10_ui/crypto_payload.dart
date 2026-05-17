@@ -194,4 +194,101 @@ class SecurePayloadManager {
 
   /// Clear nonce cache (call periodically to prevent memory growth).
   void clearNonceCache() => _seenNonces.clear();
+
+  // ══════════════════════════════════════════
+  // V12: COMPACT BINARY PAYLOAD (Coded PHY)
+  // ══════════════════════════════════════════
+
+  /// Encode a compact binary payload for extreme range (Coded PHY).
+  ///
+  /// Layout (34 data bytes + 16 nonce + 8 timestamp + 32 HMAC = 90 bytes):
+  ///   [4B lat_f32] [4B lon_f32] [4B alt_f32] [4B heading_f32]
+  ///   [2B rssi_i16] [4B baro_f32] [4B confidence_f32] [8B timestamp_i64]
+  ///
+  /// Encrypted with same HMAC-SHA256 scheme as full payloads.
+  Uint8List encryptCompactPayload({
+    required double lat,
+    required double lon,
+    required double alt,
+    required double heading,
+    required int rssi,
+    required double baroPressure,
+    required double confidence,
+  }) {
+    // Pack data into 34 bytes
+    final data = ByteData(34);
+    data.setFloat32(0, lat.toDouble(), Endian.big);
+    data.setFloat32(4, lon.toDouble(), Endian.big);
+    data.setFloat32(8, alt.toDouble(), Endian.big);
+    data.setFloat32(12, heading.toDouble(), Endian.big);
+    data.setInt16(16, rssi.clamp(-128, 0), Endian.big);
+    data.setFloat32(18, baroPressure.toDouble(), Endian.big);
+    data.setFloat32(22, confidence.toDouble(), Endian.big);
+    data.setInt64(26, DateTime.now().millisecondsSinceEpoch, Endian.big);
+
+    final plaintext = data.buffer.asUint8List();
+    final nonce = _generateNonce(16);
+    final encrypted = _xorEncrypt(plaintext, nonce);
+
+    // Wire: nonce + encrypted + HMAC
+    final message = Uint8List(16 + encrypted.length);
+    message.setRange(0, 16, nonce);
+    message.setRange(16, message.length, encrypted);
+
+    final mac = Hmac(sha256, _macKey).convert(message).bytes;
+    final wire = Uint8List(message.length + 32);
+    wire.setRange(0, message.length, message);
+    wire.setRange(message.length, wire.length, mac);
+    return wire;
+  }
+
+  /// Decrypt a compact binary payload.
+  ///
+  /// Returns null if HMAC fails or data is corrupted.
+  CompactPayload? decryptCompactPayload(Uint8List wire) {
+    try {
+      if (wire.length < 82) return null; // 16 nonce + 34 data + 32 HMAC minimum
+
+      final messageLen = wire.length - 32;
+      final message = wire.sublist(0, messageLen);
+      final receivedMac = wire.sublist(messageLen);
+
+      // Verify HMAC
+      final computedMac = Hmac(sha256, _macKey).convert(message).bytes;
+      if (!_constantTimeEquals(receivedMac, computedMac)) return null;
+
+      final nonce = message.sublist(0, 16);
+      final encrypted = message.sublist(16);
+      final plaintext = _xorEncrypt(encrypted, nonce);
+
+      final data = ByteData.sublistView(plaintext);
+      return CompactPayload(
+        lat: data.getFloat32(0, Endian.big).toDouble(),
+        lon: data.getFloat32(4, Endian.big).toDouble(),
+        alt: data.getFloat32(8, Endian.big).toDouble(),
+        heading: data.getFloat32(12, Endian.big).toDouble(),
+        rssi: data.getInt16(16, Endian.big),
+        baroPressure: data.getFloat32(18, Endian.big).toDouble(),
+        confidence: data.getFloat32(22, Endian.big).toDouble(),
+        timestampMs: data.getInt64(26, Endian.big),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Decoded compact payload from Coded PHY extreme range transmission.
+class CompactPayload {
+  final double lat, lon, alt, heading;
+  final int rssi;
+  final double baroPressure, confidence;
+  final int timestampMs;
+
+  const CompactPayload({
+    required this.lat, required this.lon, required this.alt,
+    required this.heading, required this.rssi,
+    required this.baroPressure, required this.confidence,
+    required this.timestampMs,
+  });
 }

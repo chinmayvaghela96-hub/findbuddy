@@ -659,6 +659,7 @@ class V10Engine {
       case V10TrackingState.pdrDeadReckoning: return 'PDR active';
       case V10TrackingState.precisionFinding: return 'Precision mode';
       case V10TrackingState.fgoRecalibration: return 'Recalibrating...';
+      case V10TrackingState.nlosRecovery: return 'NLOS recovery...';
     }
   }
 

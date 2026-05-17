@@ -25,6 +25,12 @@ enum V10TrackingState {
 
   /// Recovering from massive sensor conflict (FGO divergence).
   fgoRecalibration,
+
+  /// V11: Transitioning from full-NLOS back to RF-fused.
+  /// Entry: exiting fullNlosMode (NLOS ratio < 30% for 3 seconds).
+  /// Exit: RF trust fully restored after 2-second ramp.
+  /// Sensor weights: PDR decreasing, RF increasing linearly over 2s.
+  nlosRecovery,
 }
 
 // ══════════════════════════════════════════
@@ -309,6 +315,16 @@ class TrackingStateMachine {
           'uwb': 0.5,
           'visual': 0.2,
         };
+      case V10TrackingState.nlosRecovery:
+        return {
+          'gnss': 0.3,
+          'ble_rssi': 0.2,     // Gradually increasing
+          'pdr': 0.9,          // Still high trust in PDR
+          'magnetometer': 0.5,
+          'barometer': 0.6,
+          'uwb': 0.3,          // Gradually increasing
+          'visual': 0.3,
+        };
     }
   }
 
@@ -320,6 +336,7 @@ class TrackingStateMachine {
       case V10TrackingState.pdrDeadReckoning: return 'PDR';
       case V10TrackingState.precisionFinding: return 'PRECISION';
       case V10TrackingState.fgoRecalibration: return 'RECAL';
+      case V10TrackingState.nlosRecovery: return 'NLOS-RECOVERY';
     }
   }
 }

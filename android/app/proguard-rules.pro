@@ -56,3 +56,13 @@
 -dontwarn kotlin.Unit
 -dontwarn retrofit2.**
 -dontwarn okhttp3.**
+
+# ── V12: Coded PHY / Channel Sounding / WiFi Direct ──
+-keep class com.example.find_my_friend.CodedPhyManager { *; }
+-keep class com.example.find_my_friend.WifiDirectManager { *; }
+-keep class com.example.find_my_friend.ChannelSoundingManager { *; }
+-keep class android.bluetooth.le.** { *; }
+-dontwarn android.bluetooth.le.**
+-keep class android.net.wifi.p2p.** { *; }
+-dontwarn android.net.wifi.p2p.**
+

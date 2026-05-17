@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import '../core/fgo_types.dart';
 import '../core/fgo_solver.dart';
+import '../core/ct_fgo_solver.dart';
 
 // ══════════════════════════════════════════
 // FFI TYPE DEFINITIONS
@@ -202,6 +203,38 @@ class IsolateFGORunner {
     _sendPort?.send({'cmd': 'solve'});
   }
 
+  /// V11: Request CT-FGO solve
+  void requestCTSolve() {
+    _sendPort?.send({'cmd': 'solveCT'});
+  }
+
+  /// V11: Add a knot to the CT-FGO graph
+  void addKnot(int timestampMs, {Float64List? initialState}) {
+    _sendPort?.send({
+      'cmd': 'addKnot',
+      'ts': timestampMs,
+      'state': initialState?.toList(),
+    });
+  }
+
+  /// V11: Add async measurement at exact timestamp (interpolated by GP)
+  void addAsyncMeasurement(SensorMeasurement m) {
+    _sendPort?.send({
+      'cmd': 'asyncMeasurement',
+      'type': m.type.index,
+      'ts': m.timestampMs,
+      'values': m.values.toList(),
+      'noise': m.noiseVariance.toList(),
+      'lossType': m.lossType.index,
+      'lossK': m.lossKernel,
+    });
+  }
+
+  /// V11: Query state at arbitrary timestamp via GP interpolation
+  void queryStateAt(int timestampMs) {
+    _sendPort?.send({'cmd': 'queryState', 'ts': timestampMs});
+  }
+
   /// Add a new pose variable
   void addVariable(PoseState pose) {
     _sendPort?.send({
@@ -228,6 +261,9 @@ class IsolateFGORunner {
     final fgo = SlidingWindowFGO();
     final nativeBridge = NativeFGOBridge();
     nativeBridge.tryLoad(); // Try to load native solver
+
+    // V11: CT-FGO solver runs alongside legacy solver
+    final ctFgo = ContinuousTimeFGO(gpQc: 1.0);
 
     receivePort.listen((message) {
       if (message is! Map) return;
@@ -266,8 +302,54 @@ class IsolateFGORunner {
           mainPort.send(_serializeResult(result));
           break;
 
+        // ── V11: CT-FGO Commands ──
+
+        case 'addKnot':
+          final ts = message['ts'] as int;
+          final stateList = message['state'] as List?;
+          KnotState? initial;
+          if (stateList != null) {
+            initial = KnotState.fromVector(
+              Float64List.fromList(stateList.cast<double>()),
+              ts,
+            );
+          }
+          ctFgo.addKnot(ts, initial: initial);
+          break;
+
+        case 'asyncMeasurement':
+          final m = SensorMeasurement(
+            type: FactorType.values[message['type'] as int],
+            timestampMs: message['ts'] as int,
+            values: Float64List.fromList(
+                (message['values'] as List).cast<double>()),
+            noiseVariance: Float64List.fromList(
+                (message['noise'] as List).cast<double>()),
+            lossType: RobustLossType.values[message['lossType'] as int],
+            lossKernel: message['lossK'] as double,
+          );
+          ctFgo.ingestAsyncMeasurement(m);
+          break;
+
+        case 'solveCT':
+          final result = ctFgo.solve();
+          mainPort.send(_serializeCTResult(result));
+          break;
+
+        case 'queryState':
+          final ts = message['ts'] as int;
+          final state = ctFgo.queryStateAt(ts);
+          mainPort.send({
+            'type': 'queryResult',
+            'ts': ts,
+            'state': state.toVector().toList(),
+            'floor': state.floorLevel,
+          });
+          break;
+
         case 'reset':
           fgo.reset();
+          ctFgo.reset();
           nativeBridge.reset();
           break;
       }
@@ -284,6 +366,21 @@ class IsolateFGORunner {
     'posTs': r.latestPose.timestampMs,
     'posFloor': r.latestPose.floorLevel,
     'posUncertainty': r.latestPose.positionUncertainty,
+    'outlierIds': r.outlierFactorIds,
+  };
+
+  static Map<String, dynamic> _serializeCTResult(CTFGOResult r) => {
+    'type': 'ctResult',
+    'converged': r.converged,
+    'iterations': r.iterations,
+    'finalCost': r.finalCost,
+    'outlierCount': r.outlierCount,
+    'computeTimeUs': r.computeTime.inMicroseconds,
+    'knotState': r.latestKnot.toVector().toList(),
+    'knotTs': r.latestKnot.timestampMs,
+    'knotFloor': r.latestKnot.floorLevel,
+    'avgBarronAlpha': r.avgBarronAlpha,
+    'knotCount': r.knotCount,
     'outlierIds': r.outlierFactorIds,
   };
 
@@ -307,3 +404,4 @@ class IsolateFGORunner {
     );
   }
 }
+
