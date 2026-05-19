@@ -37,19 +37,19 @@ import '../widgets/status_card.dart';
 ///   6. Mute button (top-right, minimal)
 ///
 /// All audio + haptics are driven by the state notifier, not by this widget.
-class V13RadarScreen extends StatefulWidget {
+class RadarScreen extends StatefulWidget {
   /// Optional pre-initialized engine state.
-  final V13EngineNotifier? engineState;
+  final EngineNotifier? engineState;
 
-  const V13RadarScreen({super.key, this.engineState});
+  const RadarScreen({super.key, this.engineState});
 
   @override
-  State<V13RadarScreen> createState() => _V13RadarScreenState();
+  State<RadarScreen> createState() => _RadarScreenState();
 }
 
-class _V13RadarScreenState extends State<V13RadarScreen>
+class _RadarScreenState extends State<RadarScreen>
     with TickerProviderStateMixin {
-  late final V13EngineNotifier _state;
+  late final EngineNotifier _state;
   bool _ownsState = false;
 
   // ── Animation controllers ──
@@ -70,7 +70,7 @@ class _V13RadarScreenState extends State<V13RadarScreen>
     if (widget.engineState != null) {
       _state = widget.engineState!;
     } else {
-      _state = V13EngineNotifier();
+      _state = EngineNotifier();
       _ownsState = true;
     }
     _state.addListener(_onStateUpdate);
@@ -248,7 +248,7 @@ class _V13RadarScreenState extends State<V13RadarScreen>
       valueListenable: _arrow.angle,
       builder: (context, arrowAngle, _) {
         return CustomPaint(
-          painter: V13RadarPainter(
+          painter: RadarPainter(
             arrowAngle: arrowAngle,
             pulsePhase: _pulse.phase,
             normalizedDistance:
@@ -412,5 +412,7 @@ class _V13RadarScreenState extends State<V13RadarScreen>
     return Tok.color.warning;
   }
 }
+
+
 
 

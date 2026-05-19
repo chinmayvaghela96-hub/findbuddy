@@ -24,12 +24,15 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:nearby_connections/nearby_connections.dart';
 
-// V13 UI imports
-import 'v13_ui/v13_radar_screen.dart';
-import 'v13_ui/theme/app_theme.dart';
-
-// V14 UI imports
-import 'v14_ui/v14.dart';
+// Unified UI imports
+import 'ui/screens/splash_screen.dart' as unified;
+import 'ui/screens/home_screen.dart' as unified;
+import 'ui/screens/host_screen.dart' as unified;
+import 'ui/screens/join_screen.dart' as unified;
+import 'ui/screens/chat_screen.dart' as unified;
+import 'ui/screens/radar_screen.dart' as unified;
+import 'ui/screens/bento_dashboard.dart' as unified;
+import 'core/theme/app_theme.dart';
 
 void _log(String msg) {
   if (!kReleaseMode) debugPrint('[FMF] $msg');
@@ -775,16 +778,15 @@ class FindMyFriendApp extends StatelessWidget {
     theme: buildV13Theme(),
     initialRoute: '/',
     routes: {
-      '/': (_) => const V14SplashScreen(),
-      '/home': (_) => const V14HomeScreen(),
-      '/host': (_) => const V14HostScreen(),
-      '/join': (_) => const V14JoinScreen(),
+      '/': (_) => const SplashScreen(),
+      '/home': (_) => const HomeScreen(),
+      '/host': (_) => const HostScreen(),
+      '/join': (_) => const JoinScreen(),
     },
     onGenerateRoute: (s) {
-      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(V14ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
-      if (s.name == '/radar') { return _fadeRoute(const V13RadarScreen()); }
-      if (s.name == '/dashboard') { return _fadeRoute(const V14BentoDashboard()); }
-      if (s.name == '/calibrate') { final a = s.arguments as Map<String, dynamic>; return _fadeRoute(CalibrationScreen(device: a['device'] as BluetoothDevice)); }
+      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
+      if (s.name == '/radar') { return _fadeRoute(const RadarScreen()); }
+      if (s.name == '/dashboard') { return _fadeRoute(const BentoDashboard()); }
       return null;
     },
   );

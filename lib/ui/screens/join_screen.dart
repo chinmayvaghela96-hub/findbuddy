@@ -8,20 +8,20 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import '../../main.dart';
+import '../../shared/services.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../rendering/staggered_entrance.dart';
 import '../../rendering/breathing_glow.dart';
 import '../../rendering/grain_overlay.dart';
 
-class V14JoinScreen extends StatefulWidget {
-  const V14JoinScreen({super.key});
+class JoinScreen extends StatefulWidget {
+  const JoinScreen({super.key});
 
   @override
-  State<V14JoinScreen> createState() => _V14JoinScreenState();
+  State<JoinScreen> createState() => _JoinScreenState();
 }
 
-class _V14JoinScreenState extends State<V14JoinScreen>
+class _JoinScreenState extends State<JoinScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _scanCtrl;
   final _codeCtrl = TextEditingController();
@@ -726,5 +726,7 @@ class _EmptyDeviceState extends StatelessWidget {
     );
   }
 }
+
+
 
 

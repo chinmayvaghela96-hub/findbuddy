@@ -24,7 +24,7 @@ import '../../rendering/haptic_engine.dart';
 ///   3. Drive [SpatialAudioEngine] and [HapticEngine] from stream callback
 ///   4. Only [notifyListeners] when values actually change beyond thresholds
 ///   5. Expose derived properties for targeted widget rebuilds
-class V13EngineNotifier extends ChangeNotifier {
+class EngineNotifier extends ChangeNotifier {
   final V10Engine engine;
   final CompassEngine compass;
   final SpatialAudioEngine audio;
@@ -59,7 +59,7 @@ class V13EngineNotifier extends ChangeNotifier {
   bool get hasTarget     => _output != null && _output!.distanceM < 500;
   bool get isConnected   => _output != null;
 
-  V13EngineNotifier({
+  EngineNotifier({
     V10Engine? engine,
     CompassEngine? compass,
     SpatialAudioEngine? audio,
@@ -173,5 +173,6 @@ class V13EngineNotifier extends ChangeNotifier {
     super.dispose();
   }
 }
+
 
 

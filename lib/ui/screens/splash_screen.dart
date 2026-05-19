@@ -11,14 +11,14 @@ import '../../core/theme/design_tokens.dart';
 import '../../rendering/shimmer_painter.dart';
 import '../../rendering/gradient_mesh_bg.dart';
 
-class V14SplashScreen extends StatefulWidget {
-  const V14SplashScreen({super.key});
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
 
   @override
-  State<V14SplashScreen> createState() => _V14SplashScreenState();
+  State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _V14SplashScreenState extends State<V14SplashScreen>
+class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
   late final AnimationController _logoCtrl;
   late final AnimationController _textCtrl;
@@ -204,5 +204,7 @@ class _V14SplashScreenState extends State<V14SplashScreen>
     );
   }
 }
+
+
 
 

@@ -13,10 +13,10 @@ import '../../engine/sensors/ranging_pipeline.dart';
 import '../../rendering/staggered_entrance.dart';
 import '../../rendering/grain_overlay.dart';
 
-class V14BentoDashboard extends StatelessWidget {
+class BentoDashboard extends StatelessWidget {
   final V10EngineOutput? output;
 
-  const V14BentoDashboard({super.key, this.output});
+  const BentoDashboard({super.key, this.output});
 
   @override
   Widget build(BuildContext context) {
@@ -421,5 +421,7 @@ class _RangingIndicator extends StatelessWidget {
     );
   }
 }
+
+
 
 

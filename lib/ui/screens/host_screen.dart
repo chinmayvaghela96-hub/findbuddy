@@ -8,21 +8,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../main.dart';
+import '../../shared/services.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../ui/widgets/liquid_glass_container.dart';
 import '../../rendering/staggered_entrance.dart';
 import '../../rendering/breathing_glow.dart';
 import '../../rendering/grain_overlay.dart';
 
-class V14HostScreen extends StatefulWidget {
-  const V14HostScreen({super.key});
+class HostScreen extends StatefulWidget {
+  const HostScreen({super.key});
 
   @override
-  State<V14HostScreen> createState() => _V14HostScreenState();
+  State<HostScreen> createState() => _HostScreenState();
 }
 
-class _V14HostScreenState extends State<V14HostScreen>
+class _HostScreenState extends State<HostScreen>
     with TickerProviderStateMixin {
   late final AnimationController _pulseCtrl;
   late String _roomCode;
@@ -509,5 +509,7 @@ class _StatusPill extends StatelessWidget {
     );
   }
 }
+
+
 
 

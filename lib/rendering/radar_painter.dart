@@ -40,7 +40,7 @@ class _Particle {
 ///   **Layer 2 (Dynamic)**: Pulse rings, particles, arrow, friend dot.
 ///     Rebuilt every frame using pre-allocated Float32List arrays and
 ///     single [drawRawPoints] calls.
-class V13RadarPainter extends CustomPainter {
+class RadarPainter extends CustomPainter {
   final double arrowAngle;
   final double pulsePhase;
   final double normalizedDistance; // 0..1
@@ -48,7 +48,7 @@ class V13RadarPainter extends CustomPainter {
   final bool hasTarget;
   final int ringCount;
 
-  V13RadarPainter({
+  RadarPainter({
     required this.arrowAngle,
     required this.pulsePhase,
     required this.normalizedDistance,
@@ -315,10 +315,11 @@ class V13RadarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(V13RadarPainter old) =>
+  bool shouldRepaint(RadarPainter old) =>
       arrowAngle != old.arrowAngle ||
       pulsePhase != old.pulsePhase ||
       normalizedDistance != old.normalizedDistance ||
       confidence != old.confidence ||
       hasTarget != old.hasTarget;
 }
+
