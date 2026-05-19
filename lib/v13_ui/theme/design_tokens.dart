@@ -1,18 +1,18 @@
 // ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  V13 — Design Tokens                                                  ║
+// ║  V14 — Design Tokens                                                  ║
 // ║  OKLCH-inspired semantic palette, spacing, radius, elevation          ║
 // ║  Zero hardcoded primitives in widget code                             ║
+// ║  + Grain, gradient mesh, motion, feedback tokens                      ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
 
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 // ══════════════════════════════════════════
 // COLOR TOKENS — Tinted neutrals + sharp accents
 // ══════════════════════════════════════════
 
-/// Semantic color system. Every color used in V13 flows through here.
-/// Named by _role_, not by hue. Widgets reference `Tok.surface.base`,
+/// Semantic color system. Every color used in V14 flows through here.
+/// Named by _role_, not by hue. Widgets reference `Tok.color.base`,
 /// never `Color(0xFF0A0D14)`.
 class TokColor {
   // ── Surfaces (tinted blue-black) ──
@@ -23,7 +23,7 @@ class TokColor {
 
   // ── Borders ──
   final Color border       = const Color(0xFF1E2233);
-  final Color borderSubtle = const Color(0xFF15182240); // 25% opacity - stored as int
+  final Color borderSubtle = const Color(0x40151822); // 25% opacity
 
   // ── Accent ──
   final Color primary  = const Color(0xFF00E5FF); // electric cyan
@@ -31,6 +31,12 @@ class TokColor {
   final Color warning  = const Color(0xFFFFB020); // amber
   final Color danger   = const Color(0xFFFF6B6B); // coral
   final Color info     = const Color(0xFF7B93DB); // muted periwinkle
+
+  // ── Semantic feedback aliases ──
+  Color get feedbackSuccess => aligned;
+  Color get feedbackError   => danger;
+  Color get feedbackWarning => warning;
+  Color get feedbackInfo    => info;
 
   // ── Text ──
   final Color textPrimary   = const Color(0xFFF0F0F5);
@@ -96,6 +102,9 @@ class TokRadius {
   /// Button
   final BorderRadius button = const BorderRadius.all(Radius.circular(12));
 
+  /// Input field
+  final BorderRadius input = const BorderRadius.all(Radius.circular(14));
+
   const TokRadius();
 }
 
@@ -130,7 +139,7 @@ class TokElevation {
 }
 
 // ══════════════════════════════════════════
-// ANIMATION TOKENS
+// ANIMATION / MOTION TOKENS
 // ══════════════════════════════════════════
 
 class TokAnim {
@@ -156,6 +165,74 @@ class TokAnim {
   final int shimmerMs = 1800;
 
   const TokAnim();
+}
+
+/// Motion tokens for staggered entrances, page transitions, reveals.
+class TokMotion {
+  /// Stagger delay between sequential elements (ms)
+  final int staggerMs = 80;
+
+  /// Badge stagger (faster, lighter elements)
+  final int badgeStaggerMs = 40;
+
+  /// Entrance spring parameters (slightly underdamped)
+  final double entranceStiffness = 280.0;
+  final double entranceDamping   = 20.0;
+  final double entranceMass      = 1.0;
+
+  /// Entrance slide offset (logical pixels)
+  final double entranceSlide = 24.0;
+
+  /// Page transition duration (ms)
+  final int pageTransitionMs = 340;
+
+  /// Splash minimum display time (ms) — perception of quality
+  final int splashMinMs = 1800;
+
+  /// Breathing glow period (ms)
+  final int breathingMs = 2000;
+
+  /// Expand/collapse duration (ms)
+  final int expandMs = 300;
+
+  const TokMotion();
+}
+
+// ══════════════════════════════════════════
+// GRAIN TOKENS — Subtle film grain overlay
+// ══════════════════════════════════════════
+
+class TokGrain {
+  /// Grain opacity (0.015–0.03 = barely perceptible, adds depth)
+  final double opacity = 0.02;
+
+  /// Grain density scale (lower = finer grain)
+  final double scale = 1.5;
+
+  /// Whether grain is enabled (disable on low-end devices)
+  final bool enabled = true;
+
+  const TokGrain();
+}
+
+// ══════════════════════════════════════════
+// GRADIENT MESH TOKENS — Background depth
+// ══════════════════════════════════════════
+
+class TokGradientMesh {
+  /// Primary accent gradient opacity (ultra-subtle)
+  final double primaryOpacity = 0.025;
+
+  /// Secondary accent gradient opacity
+  final double secondaryOpacity = 0.018;
+
+  /// Drift animation cycle duration (ms)
+  final int driftCycleMs = 30000;
+
+  /// Gradient radius as fraction of screen diagonal
+  final double radiusFraction = 0.6;
+
+  const TokGradientMesh();
 }
 
 // ══════════════════════════════════════════
@@ -241,6 +318,23 @@ class TokType {
     color: const Color(0xFFF0F0F5),
   );
 
+  /// Chat message style
+  TextStyle get chatBody => TextStyle(
+    fontFamily: bodyFamily,
+    fontSize: 15,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+    color: const Color(0xFFF0F0F5),
+  );
+
+  /// Chat timestamp style
+  TextStyle get chatMeta => TextStyle(
+    fontFamily: bodyFamily,
+    fontSize: 10,
+    fontWeight: FontWeight.w400,
+    color: const Color(0xFF525568),
+  );
+
   const TokType();
 }
 
@@ -255,6 +349,9 @@ class Tok {
   static const radius    = TokRadius();
   static const elevation = TokElevation();
   static const anim      = TokAnim();
+  static const motion    = TokMotion();
+  static const grain     = TokGrain();
+  static const gradient  = TokGradientMesh();
   static const type      = TokType();
 
   Tok._();

@@ -54,7 +54,7 @@ class SpatialAudioEngine {
 
       // Generate a sine waveform for the beacon tone.
       // This is fully offline — no file I/O, no network.
-      _beaconSource = _soloud.loadWaveform(
+      _beaconSource = await _soloud.loadWaveform(
         WaveForm.sin,
         true,  // superWave for richer tone
         1.0,   // scale

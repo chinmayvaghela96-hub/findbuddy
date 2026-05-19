@@ -24,6 +24,13 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:nearby_connections/nearby_connections.dart';
 
+// V13 UI imports
+import 'v13_ui/v13_radar_screen.dart';
+import 'v13_ui/theme/app_theme.dart';
+
+// V14 UI imports
+import 'v14_ui/v14.dart';
+
 void _log(String msg) {
   if (!kReleaseMode) debugPrint('[FMF] $msg');
 }
@@ -765,24 +772,18 @@ class FindMyFriendApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Find My Friend',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: kBg,
-      colorScheme: const ColorScheme.dark(primary: kAccent, secondary: kTeal, surface: kSurface),
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: _FadeSlideTransitionBuilder(),
-      }),
-    ),
+    theme: buildV13Theme(),
     initialRoute: '/',
     routes: {
-      '/': (_) => const SplashScreen(),
-      '/home': (_) => const HomeScreen(),
-      '/host': (_) => const HostScreen(),
-      '/join': (_) => const JoinScreen(),
+      '/': (_) => const V14SplashScreen(),
+      '/home': (_) => const V14HomeScreen(),
+      '/host': (_) => const V14HostScreen(),
+      '/join': (_) => const V14JoinScreen(),
     },
     onGenerateRoute: (s) {
-      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
-      if (s.name == '/radar') { final a = s.arguments as Map<String, dynamic>; return _fadeRoute(RadarScreen(device: a['device'] as BluetoothDevice, deviceName: a['deviceName'] as String, fromChat: a['fromChat'] as bool? ?? false)); }
+      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(V14ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
+      if (s.name == '/radar') { return _fadeRoute(const V13RadarScreen()); }
+      if (s.name == '/dashboard') { return _fadeRoute(const V14BentoDashboard()); }
       if (s.name == '/calibrate') { final a = s.arguments as Map<String, dynamic>; return _fadeRoute(CalibrationScreen(device: a['device'] as BluetoothDevice)); }
       return null;
     },
