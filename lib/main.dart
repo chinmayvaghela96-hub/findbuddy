@@ -778,15 +778,15 @@ class FindMyFriendApp extends StatelessWidget {
     theme: buildV13Theme(),
     initialRoute: '/',
     routes: {
-      '/': (_) => const SplashScreen(),
-      '/home': (_) => const HomeScreen(),
-      '/host': (_) => const HostScreen(),
-      '/join': (_) => const JoinScreen(),
+      '/': (_) => const unified.SplashScreen(),
+      '/home': (_) => const unified.HomeScreen(),
+      '/host': (_) => const unified.HostScreen(),
+      '/join': (_) => const unified.JoinScreen(),
     },
     onGenerateRoute: (s) {
-      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
-      if (s.name == '/radar') { return _fadeRoute(const RadarScreen()); }
-      if (s.name == '/dashboard') { return _fadeRoute(const BentoDashboard()); }
+      if (s.name == '/chat') { final a = s.arguments as Map<String, String>; return _fadeRoute(unified.ChatScreen(roomCode: a['roomCode']!, role: a['role']!, displayName: a['displayName'] ?? 'Me')); }
+      if (s.name == '/radar') { return _fadeRoute(const unified.RadarScreen()); }
+      if (s.name == '/dashboard') { return _fadeRoute(const unified.BentoDashboard()); }
       return null;
     },
   );
