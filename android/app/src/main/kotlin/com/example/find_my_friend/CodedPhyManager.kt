@@ -210,8 +210,8 @@ class CodedPhyManager(private val context: Context) {
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt?, status: Int) {
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    val service = gatt?.getService(SERVICE_UUID)
+                if (status == BluetoothGatt.GATT_SUCCESS && gatt != null) {
+                    val service = gatt.getService(SERVICE_UUID)
                     val char = service?.getCharacteristic(DATA_CHAR_UUID)
                     if (char != null) {
                         gatt.setCharacteristicNotification(char, true)
