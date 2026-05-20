@@ -26,6 +26,9 @@ import '../widgets/distance_display.dart';
 import '../widgets/confidence_badge.dart';
 import '../widgets/status_card.dart';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+import '../../debug/mock_peer_mode.dart';
+
 /// The V13 Radar Screen — immersive, dark-mode, spatially layered.
 ///
 /// Layout hierarchy (top → bottom):
@@ -263,8 +266,9 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   Widget _buildStatusBar(V10EngineOutput? out) {
+    Widget child;
     if (out == null || !_state.initialized) {
-      return AnimatedBuilder(
+      child = AnimatedBuilder(
         animation: _shimmerCtrl,
         builder: (context, _) {
           return Opacity(
@@ -279,11 +283,9 @@ class _RadarScreenState extends State<RadarScreen>
           );
         },
       );
-    }
-
-    // Edge case warning
-    if (out.activeEdgeCases.isNotEmpty) {
-      return Padding(
+    } else if (out.activeEdgeCases.isNotEmpty) {
+      // Edge case warning
+      child = Padding(
         padding: EdgeInsets.symmetric(horizontal: Tok.spacing.screenH),
         child: Text(
           out.activeEdgeCases.first.message.toUpperCase(),
@@ -294,15 +296,25 @@ class _RadarScreenState extends State<RadarScreen>
           textAlign: TextAlign.center,
         ),
       );
+    } else {
+      child = Text(
+        out.statusMessage.toUpperCase(),
+        style: Tok.type.label.copyWith(
+          color: Tok.color.textSecondary,
+          letterSpacing: 2,
+        ),
+      );
     }
 
-    return Text(
-      out.statusMessage.toUpperCase(),
-      style: Tok.type.label.copyWith(
-        color: Tok.color.textSecondary,
-        letterSpacing: 2,
-      ),
-    );
+    if (kDebugMode) {
+      return GestureDetector(
+        onLongPress: () {
+          MockPeerModeSheet.show(context, _state);
+        },
+        child: child,
+      );
+    }
+    return child;
   }
 
   Widget _buildBadges(V10EngineOutput? out) {

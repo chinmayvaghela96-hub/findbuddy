@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 import '../../engine/engine.dart';
+import '../../engine/core/tracking_source.dart';
 import '../../engine/sensors/compass_engine.dart';
 import '../../rendering/spatial_audio_engine.dart';
 import '../../rendering/haptic_engine.dart';
@@ -25,7 +26,7 @@ import '../../rendering/haptic_engine.dart';
 ///   4. Only [notifyListeners] when values actually change beyond thresholds
 ///   5. Expose derived properties for targeted widget rebuilds
 class EngineNotifier extends ChangeNotifier {
-  final V10Engine engine;
+  TrackingSource source;
   final CompassEngine compass;
   final SpatialAudioEngine audio;
   final HapticEngine haptics;
@@ -60,14 +61,23 @@ class EngineNotifier extends ChangeNotifier {
   bool get isConnected   => _output != null;
 
   EngineNotifier({
-    V10Engine? engine,
+    TrackingSource? source,
     CompassEngine? compass,
     SpatialAudioEngine? audio,
     HapticEngine? haptics,
-  })  : engine = engine ?? V10Engine(),
+  })  : source = source ?? RealTrackingSource(V10Engine()),
         compass = compass ?? CompassEngine(),
         audio = audio ?? SpatialAudioEngine(),
         haptics = haptics ?? HapticEngine();
+
+  /// Change the tracking source at runtime (e.g., to inject mock mode)
+  void setSource(TrackingSource newSource) {
+    if (_initialized) {
+      _subs.firstWhere((s) => true).cancel(); // The engine stream is the first one
+      _subs[0] = newSource.output.listen(_onEngineOutput);
+    }
+    source = newSource;
+  }
 
   /// Full initialization: engine + sensors + audio.
   /// Call during splash screen for deterministic startup.
@@ -75,13 +85,13 @@ class EngineNotifier extends ChangeNotifier {
     if (_initialized) return;
 
     // Initialize engine (starts FGO isolate, platform channels)
-    await engine.initialize();
+    await source.initialize();
 
     // Preload audio (SoLoud init + waveform generation)
     await audio.init();
 
     // Wire up sensor streams
-    _subs.add(engine.output.listen(_onEngineOutput));
+    _subs.add(source.output.listen(_onEngineOutput));
 
     _subs.add(compass.headingStream.listen((c) {
       _compassHeading = c.headingRad;
@@ -89,17 +99,17 @@ class EngineNotifier extends ChangeNotifier {
 
     _subs.add(accelerometerEventStream().listen((e) {
       compass.onAccelerometer(e.x, e.y, e.z);
-      engine.onAccelerometer(e.x, e.y, e.z);
+      source.onAccelerometer(e.x, e.y, e.z);
     }));
 
     _subs.add(gyroscopeEventStream().listen((e) {
       compass.onGyroscope(e.x, e.y, e.z, 0.02);
-      engine.onGyroscope(e.x, e.y, e.z, 0.02);
+      source.onGyroscope(e.x, e.y, e.z, 0.02);
     }));
 
     _subs.add(magnetometerEventStream().listen((e) {
       compass.onMagnetometer(e.x, e.y, e.z);
-      engine.onMagnetometer(e.x, e.y, e.z);
+      source.onMagnetometer(e.x, e.y, e.z);
     }));
 
     _initialized = true;
@@ -108,14 +118,14 @@ class EngineNotifier extends ChangeNotifier {
   }
 
   /// Feed BLE RSSI from external scanner.
-  void onBleRssi(double rssi) => engine.onBleRssi(rssi);
+  void onBleRssi(double rssi) => source.onBleRssi(rssi);
 
   /// Feed GPS from external location provider.
   void onGps({
     required double lat, required double lon, required double alt,
     required double accuracy, required double speed,
   }) {
-    engine.onGpsPosition(
+    source.onGpsPosition(
       latitude: lat, longitude: lon, altitude: alt,
       accuracy: accuracy, speed: speed,
     );
@@ -169,7 +179,7 @@ class EngineNotifier extends ChangeNotifier {
     _subs.clear();
     audio.dispose();
     compass.dispose();
-    engine.dispose();
+    source.dispose();
     super.dispose();
   }
 }
